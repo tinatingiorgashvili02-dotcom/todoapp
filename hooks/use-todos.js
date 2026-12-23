@@ -1,48 +1,66 @@
-import { useEffect, useState } from "react";
-import {
-  addDoc,
-  collection,
-  deleteDoc,
-  doc,
-  onSnapshot,
-  orderBy,
-  query,
-  updateDoc,
-} from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { useCallback, useEffect, useState } from "react";
 
-export function useTodos(userId) {
+async function request(path, method = "GET", body) {
+  const response = await fetch(`/api/todos${path}`, {
+    method,
+    headers: body && { "Content-Type": "application/json" },
+    body: body && JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`${method} /api/todos${path} failed: ${response.status}`);
+  return response.status === 204 ? null : response.json();
+}
+
+export function useTodos() {
   const [todos, setTodos] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    return onSnapshot(
-      query(collection(db, "users", userId, "todos"), orderBy("createdAt", "desc")),
-      (snapshot) => {
-        setTodos(snapshot.docs.map((d) => ({ ...d.data(), id: d.id })));
-        setIsLoading(false);
-      },
-      (error) => {
-        console.error(error);
-        setIsLoading(false);
-        setError("Your tasks couldn't be loaded. Reload the page to try again.");
-      },
-    );
-  }, [userId]);
-
-  const todosRef = () => collection(db, "users", userId, "todos");
-  const todoRef = (id) => doc(todosRef(), id);
-
-  // Firestore updates the list right away through onSnapshot, and undoes the
-  // change if the server rejects it, so only failures need handling here.
-  async function save(write) {
+  const load = useCallback(async () => {
     try {
-      await write;
-      setError("");
+      setTodos(await request(""));
     } catch (error) {
       console.error(error);
-      setError("That change couldn't be saved. Please try again.");
+      setError("Your tasks couldn't be loaded. Reload the page to try again.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  // Loading again on focus picks up changes made on other devices.
+  useEffect(() => {
+    load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, [load]);
+
+  function showSaveError(error) {
+    console.error(error);
+    setError("That change couldn't be saved. Please try again.");
+  }
+
+  // Shows the change right away, and goes back to the saved list if it fails.
+  async function change(applyTo, send) {
+    setTodos(applyTo);
+    try {
+      await send();
+      setError("");
+    } catch (error) {
+      await load();
+      showSaveError(error);
+    }
+  }
+
+  async function add(title) {
+    try {
+      const todo = await request("", "POST", { title });
+      setTodos((current) =>
+        [todo, ...current.filter((t) => t.id !== todo.id)].sort((a, b) => b.createdAt - a.createdAt),
+      );
+      setError("");
+      return true;
+    } catch (error) {
+      showSaveError(error);
+      return false;
     }
   }
 
@@ -50,10 +68,21 @@ export function useTodos(userId) {
     todos,
     isLoading,
     error,
-    add: (title) => save(addDoc(todosRef(), { title, done: false, createdAt: Date.now() })),
-    update: (id, changes) => save(updateDoc(todoRef(id), changes)),
-    remove: (id) => save(deleteDoc(todoRef(id))),
+    add,
+    update: (id, changes) =>
+      change(
+        (current) => current.map((t) => (t.id === id ? { ...t, ...changes } : t)),
+        () => request(`/${id}`, "PATCH", changes),
+      ),
+    remove: (id) =>
+      change(
+        (current) => current.filter((t) => t.id !== id),
+        () => request(`/${id}`, "DELETE"),
+      ),
     clearDone: () =>
-      save(Promise.all(todos.filter((t) => t.done).map((t) => deleteDoc(todoRef(t.id))))),
+      change(
+        (current) => current.filter((t) => !t.done),
+        () => request("?done=true", "DELETE"),
+      ),
   };
 }

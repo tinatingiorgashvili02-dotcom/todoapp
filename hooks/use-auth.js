@@ -1,64 +1,57 @@
 import { useEffect, useState } from "react";
-import {
-  GoogleAuthProvider,
-  onAuthStateChanged,
-  signInWithPopup,
-  signOut as firebaseSignOut,
-} from "firebase/auth";
-import { auth } from "@/lib/firebase";
+import { authClient } from "@/lib/auth-client";
 
-const SIGN_IN_ERRORS = {
-  "auth/popup-blocked": "Your browser blocked the Google window. Allow pop-ups and try again.",
-  "auth/network-request-failed": "No connection. Check your internet and try again.",
-  "auth/unauthorized-domain": "This address isn't allowed yet. Add it to Authorized domains in Firebase.",
-  "auth/operation-not-allowed": "Google sign-in isn't turned on in Firebase yet.",
-};
-const CANCELLED = ["auth/popup-closed-by-user", "auth/cancelled-popup-request"];
+const SIGN_IN_FAILED = "Sign-in didn't work. Please try again.";
 
-// Asks our server for permission first. It allows 5 attempts a minute, then
-// blocks for 15 minutes.
-async function checkSignInLimit() {
-  const response = await fetch("/api/auth/attempt", { method: "POST" });
-  if (response.ok) return;
-  if (response.status === 429) {
-    const { retryAfter } = await response.json();
-    const minutes = Math.ceil(retryAfter / 60);
-    throw Object.assign(new Error("Too many sign-in attempts"), {
-      userMessage: `Too many attempts. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`,
-    });
-  }
-  throw new Error(`Sign-in check failed: ${response.status}`);
+function getErrorMessage(error) {
+  if (error.status !== 429) return SIGN_IN_FAILED;
+  const minutes = Math.ceil(error.retryAfter / 60);
+  return `Too many attempts. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
 }
 
-// `user` is undefined until Firebase knows whether someone is signed in.
+// `user` is undefined until we know whether someone is signed in.
 export function useAuth() {
-  const [user, setUser] = useState(undefined);
+  const { data: session, isPending } = authClient.useSession();
   const [error, setError] = useState("");
   const [isSigningIn, setIsSigningIn] = useState(false);
 
-  useEffect(() => onAuthStateChanged(auth, setUser), []);
+  useEffect(() => {
+    // Google sends people back with ?error=... when sign-in fails or is cancelled.
+    const reason = new URLSearchParams(window.location.search).get("error");
+    if (reason) {
+      if (reason !== "access_denied") setError(SIGN_IN_FAILED);
+      window.history.replaceState(null, "", "/");
+    }
+    // Makes the button usable again after pressing Back on Google's page.
+    const reset = () => setIsSigningIn(false);
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
 
   async function signIn() {
     setIsSigningIn(true);
     setError("");
     try {
-      await checkSignInLimit();
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: "select_account" });
-      await signInWithPopup(auth, provider);
+      const { error } = await authClient.signIn.social({
+        provider: "google",
+        callbackURL: "/",
+        errorCallbackURL: "/",
+      });
+      // Without an error, the browser is now on its way to Google.
+      if (!error) return;
+      setError(getErrorMessage(error));
     } catch (error) {
-      if (!CANCELLED.includes(error.code)) {
-        console.error(error);
-        setError(
-          error.userMessage ??
-            SIGN_IN_ERRORS[error.code] ??
-            "Sign-in didn't work. Please try again.",
-        );
-      }
-    } finally {
-      setIsSigningIn(false);
+      console.error(error);
+      setError("No connection. Check your internet and try again.");
     }
+    setIsSigningIn(false);
   }
 
-  return { user, error, isSigningIn, signIn, signOut: () => firebaseSignOut(auth) };
+  return {
+    user: isPending ? undefined : (session?.user ?? null),
+    error,
+    isSigningIn,
+    signIn,
+    signOut: () => authClient.signOut(),
+  };
 }

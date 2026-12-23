@@ -1,6 +1,6 @@
 # Todo App
 
-A todo list with Google sign-in. Each person gets their own private tasks, synced across devices. Built with Next.js and [shadcn/ui](https://ui.shadcn.com), plus Firebase for accounts and storage.
+A todo list with Google sign-in. Each person gets their own private tasks, available on any device. Built with Next.js, [shadcn/ui](https://ui.shadcn.com), MongoDB and [Better Auth](https://better-auth.com).
 
 ## Features
 
@@ -10,31 +10,24 @@ A todo list with Google sign-in. Each person gets their own private tasks, synce
 - Clear all finished tasks at once
 - Light and dark mode, following your system setting
 
-## Set up Firebase (once)
+## Set up (once)
 
-Menu names in the Firebase console may differ slightly.
+You need Node.js 20.9 or newer. Copy `.env.example` to `.env.local`, then fill it in:
 
-1. Go to <https://console.firebase.google.com> and create a project.
-2. **Turn on Google sign-in:** open **Authentication > Sign-in method**, enable **Google** and save.
-3. **Allow local testing:** in **Authentication > Settings > Authorized domains**, add `localhost` if it isn't listed.
-4. **Create the database:** open **Firestore**, click **Create database**, pick a location and choose **Production mode**.
-5. **Protect the data:** in Firestore's **Rules** tab, replace everything with the contents of `firestore.rules` and publish. Don't skip this: these rules keep each user's tasks private.
-6. **Connect the app:** in **Project settings > Your apps**, add a web app. Copy `apiKey`, `authDomain`, `projectId` and `appId` into `lib/firebase-config.js`.
+1. **MongoDB:** in Atlas, copy the connection string from **Connect > Drivers**. Under **Network Access**, allow the address the app runs from.
+2. **Google:** in Google Cloud, open **Google Auth Platform > Clients** and copy the client ID and secret. Add this redirect URI: `http://localhost:3000/api/auth/callback/google`.
+3. **Better Auth:** set `BETTER_AUTH_SECRET` to the output of `openssl rand -base64 32`.
 
-The config values are not secrets, so they can be committed. Never commit a service account key.
+`.env.local` holds passwords, so never commit it.
 
 ## Run it
-
-You need Node.js 20.9 or newer. From this folder, run:
 
 ```bash
 npm install
 npm run dev
 ```
 
-Then open <http://localhost:3000>. Use `localhost`, not `127.0.0.1`.
-
-Run the tests with `npm test`.
+Then open <http://localhost:3000>. Run the tests with `npm test`.
 
 ## Interface
 
@@ -42,16 +35,21 @@ Use shadcn components for all interface elements. Add one with `npx shadcn@lates
 
 ## Sign-in limit
 
-Each IP address gets 5 sign-in or sign-up attempts a minute. The 6th blocks it for 15 minutes. The code is in `lib/rate-limiter.js` and `app/api/auth/attempt/route.js`.
+Each IP address gets 5 sign-in or sign-up attempts a minute. The 6th blocks it for 15 minutes. The code is in `lib/rate-limiter.js` and `lib/auth.js`.
 
 - Counts are kept in memory. They reset when the server restarts and aren't shared between servers, so run a single instance.
 - People on the same network can share an IP address, and so share the limit.
 - Put the app behind a host or proxy that sets `X-Forwarded-For`. Without one, clients can fake their address.
-- The limit covers this app's sign-in button. Someone calling Firebase directly skips it, and only Firebase's own limits apply.
 
 ## Put it online
 
-The app needs a host that runs Next.js. Static hosting won't work, because sign-in depends on the server. Add the site's domain to **Authorized domains** in Firebase.
+The app runs on Vercel, which publishes every push to `main`.
+
+1. In the Vercel project, open **Settings > Environment Variables** and add everything in `.env.example`. Use the site's https address for `BETTER_AUTH_URL` and a new `BETTER_AUTH_SECRET`.
+2. In Google Cloud, add `https://<your address>/api/auth/callback/google` as a redirect URI.
+3. In MongoDB Atlas, under **Network Access**, allow connections from Vercel. Its addresses change, so this usually means `0.0.0.0/0` with a strong database password.
+
+Vercel can run several copies of the app, and each keeps its own sign-in counts. The limit is therefore looser there than on a single server.
 
 ## Editing
 

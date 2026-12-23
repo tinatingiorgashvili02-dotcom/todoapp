@@ -1,6 +1,6 @@
 .DS_Store
-.firebase/
-firebase-debug.log
 node_modules/
 .next/
 next-env.d.ts
+.env*
+!.env.example

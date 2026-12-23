@@ -10,5 +10,5 @@ export function TodoApp() {
 
   if (user === undefined) return <Spinner className="m-auto size-10" />;
   if (!user) return <SignInCard error={error} isSigningIn={isSigningIn} onSignIn={signIn} />;
-  return <TodoCard key={user.uid} user={user} onSignOut={signOut} />;
+  return <TodoCard key={user.id} user={user} onSignOut={signOut} />;
 }

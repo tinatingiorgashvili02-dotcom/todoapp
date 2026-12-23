@@ -48,20 +48,21 @@ function TodoList({ todos, emptyMessage, onUpdate, onRemove }) {
 }
 
 export function TodoCard({ user, onSignOut }) {
-  const { todos, isLoading, error, add, update, remove, clearDone } = useTodos(user.uid);
+  const { todos, isLoading, error, add, update, remove, clearDone } = useTodos();
   const [title, setTitle] = useState("");
   const [filter, setFilter] = useState("all");
 
-  const name = user.displayName || user.email;
+  const name = user.name || user.email;
   const remaining = todos.filter((t) => !t.done).length;
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     const trimmed = title.trim();
     if (!trimmed) return;
     setTitle("");
     if (filter === "done") setFilter("all");
-    add(trimmed);
+    const isAdded = await add(trimmed);
+    if (!isAdded) setTitle((current) => current || trimmed);
   }
 
   return (
@@ -75,7 +76,7 @@ export function TodoCard({ user, onSignOut }) {
         </CardDescription>
         <CardAction className="flex items-center gap-2">
           <Avatar size="lg" title={name}>
-            <AvatarImage src={user.photoURL ?? undefined} alt={name} referrerPolicy="no-referrer" />
+            <AvatarImage src={user.image ?? undefined} alt={name} referrerPolicy="no-referrer" />
             <AvatarFallback>{name?.[0]?.toUpperCase()}</AvatarFallback>
           </Avatar>
           <Button variant="ghost" size="lg" className="px-3" onClick={onSignOut}>
