@@ -1,6 +1,6 @@
 # Todo App
 
-A todo list with Google sign-in. Each person gets their own private tasks, synced across devices. Built with plain HTML, CSS and JavaScript, plus Firebase for accounts and storage. A small Next.js server serves the page and limits sign-in attempts.
+A todo list with Google sign-in. Each person gets their own private tasks, synced across devices. Built with Next.js and [shadcn/ui](https://ui.shadcn.com), plus Firebase for accounts and storage.
 
 ## Features
 
@@ -19,7 +19,7 @@ Menu names in the Firebase console may differ slightly.
 3. **Allow local testing:** in **Authentication > Settings > Authorized domains**, add `localhost` if it isn't listed.
 4. **Create the database:** open **Firestore**, click **Create database**, pick a location and choose **Production mode**.
 5. **Protect the data:** in Firestore's **Rules** tab, replace everything with the contents of `firestore.rules` and publish. Don't skip this: these rules keep each user's tasks private.
-6. **Connect the app:** in **Project settings > Your apps**, add a web app. Copy `apiKey`, `authDomain`, `projectId` and `appId` into `public/firebase-config.js`.
+6. **Connect the app:** in **Project settings > Your apps**, add a web app. Copy `apiKey`, `authDomain`, `projectId` and `appId` into `lib/firebase-config.js`.
 
 The config values are not secrets, so they can be committed. Never commit a service account key.
 
@@ -36,6 +36,10 @@ Then open <http://localhost:3000>. Use `localhost`, not `127.0.0.1`.
 
 Run the tests with `npm test`.
 
+## Interface
+
+Use shadcn components for all interface elements. Add one with `npx shadcn@latest add <name>`; they live in `components/ui`. Everything is sized in rem, so the `font-size` on `html` in `app/globals.css` scales the whole app.
+
 ## Sign-in limit
 
 Each IP address gets 5 sign-in or sign-up attempts a minute. The 6th blocks it for 15 minutes. The code is in `lib/rate-limiter.js` and `app/api/auth/attempt/route.js`.
@@ -51,4 +55,4 @@ The app needs a host that runs Next.js. Static hosting won't work, because sign-
 
 ## Editing
 
-Click **Edit** or double-click a task. Press Enter to save or Escape to cancel.
+Click the pencil or double-click a task. Press Enter to save or Escape to cancel.
