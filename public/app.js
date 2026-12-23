@@ -215,17 +215,33 @@ function handleUserChange(nextUser) {
   );
 }
 
+// Asks our server for permission first. It allows 5 attempts a minute, then
+// blocks for 15 minutes.
+async function checkSignInLimit() {
+  const response = await fetch("/api/auth/attempt", { method: "POST" });
+  if (response.ok) return;
+  if (response.status === 429) {
+    const { retryAfter } = await response.json();
+    const minutes = Math.ceil(retryAfter / 60);
+    throw Object.assign(new Error("Too many sign-in attempts"), {
+      userMessage: `Too many attempts. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`,
+    });
+  }
+  throw new Error(`Sign-in check failed: ${response.status}`);
+}
+
 signInButton.addEventListener("click", async () => {
   signInButton.disabled = true;
   showStatus("");
   try {
+    await checkSignInLimit();
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
     await signInWithPopup(auth, provider);
   } catch (error) {
     if (!CANCELLED.includes(error.code)) {
       console.error(error);
-      showStatus(SIGN_IN_ERRORS[error.code] ?? "Sign-in didn't work. Please try again.");
+      showStatus(error.userMessage ?? SIGN_IN_ERRORS[error.code] ?? "Sign-in didn't work. Please try again.");
     }
   } finally {
     signInButton.disabled = false;
