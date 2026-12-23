@@ -1,5 +1,31 @@
-const STORAGE_KEY = "todos";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getFirestore,
+  onSnapshot,
+  orderBy,
+  query,
+  updateDoc,
+} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+import { firebaseConfig } from "./firebase-config.js";
 
+const status = document.getElementById("status");
+const signInView = document.getElementById("sign-in-view");
+const appView = document.getElementById("app-view");
+const signInButton = document.getElementById("sign-in");
+const signOutButton = document.getElementById("sign-out");
+const userName = document.getElementById("user-name");
+const userPhoto = document.getElementById("user-photo");
 const form = document.getElementById("add-form");
 const input = document.getElementById("new-todo");
 const list = document.getElementById("list");
@@ -14,31 +40,45 @@ const EMPTY_MESSAGES = {
   done: "No finished tasks yet.",
 };
 
-let todos = load();
+const SIGN_IN_ERRORS = {
+  "auth/popup-blocked": "Your browser blocked the Google window. Allow pop-ups and try again.",
+  "auth/network-request-failed": "No connection. Check your internet and try again.",
+  "auth/unauthorized-domain": "This address isn't allowed yet. Add it to Authorized domains in Firebase.",
+  "auth/operation-not-allowed": "Google sign-in isn't turned on in Firebase yet.",
+};
+const CANCELLED = ["auth/popup-closed-by-user", "auth/cancelled-popup-request"];
+
+let auth;
+let db;
+let user = null;
+let stopListening = null;
+let todos = [];
 let filter = "all";
 let editingId = null;
 
-function load() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    return Array.isArray(saved) ? saved : [];
-  } catch {
-    return [];
-  }
+function showStatus(message) {
+  status.textContent = message;
+  status.hidden = !message;
 }
 
-function update(nextTodos) {
-  todos = nextTodos;
+function todosRef() {
+  return collection(db, "users", user.uid, "todos");
+}
+
+function todoRef(id) {
+  return doc(todosRef(), id);
+}
+
+// Firestore updates the list right away through onSnapshot, and undoes the
+// change if the server rejects it, so only failures need handling here.
+async function save(write) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(todos));
+    await write;
+    showStatus("");
   } catch (error) {
-    console.warn("Could not save tasks:", error);
+    console.error(error);
+    showStatus("That change couldn't be saved. Please try again.");
   }
-  render();
-}
-
-function createId() {
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
 function button(label, className, ariaLabel, onClick) {
@@ -63,8 +103,12 @@ function finishEditing(id, value) {
   // Removing the field on render fires blur again, so only handle it once.
   if (editingId !== id) return;
   editingId = null;
+  render();
   const title = value.trim();
-  update(title ? todos.map((t) => (t.id === id ? { ...t, title } : t)) : todos);
+  const todo = todos.find((t) => t.id === id);
+  if (title && todo && title !== todo.title) {
+    save(updateDoc(todoRef(id), { title }));
+  }
 }
 
 function renderEditField(todo) {
@@ -91,7 +135,7 @@ function renderTodo(todo) {
   checkbox.checked = todo.done;
   checkbox.setAttribute("aria-label", `Mark "${todo.title}" as done`);
   checkbox.addEventListener("change", () => {
-    update(todos.map((t) => (t.id === todo.id ? { ...t, done: !t.done } : t)));
+    save(updateDoc(todoRef(todo.id), { done: !todo.done }));
   });
   item.append(checkbox);
 
@@ -109,7 +153,7 @@ function renderTodo(todo) {
     title,
     button("Edit", "icon-button", `Edit "${todo.title}"`, () => startEditing(todo.id)),
     button("Delete", "icon-button delete", `Delete "${todo.title}"`, () => {
-      update(todos.filter((t) => t.id !== todo.id));
+      save(deleteDoc(todoRef(todo.id)));
     }),
   );
   return item;
@@ -129,13 +173,74 @@ function render() {
   });
 }
 
+function handleUserChange(nextUser) {
+  stopListening?.();
+  stopListening = null;
+  user = nextUser;
+  todos = [];
+  filter = "all";
+  editingId = null;
+  input.value = "";
+  list.replaceChildren();
+
+  signInView.hidden = Boolean(user);
+  appView.hidden = true;
+  if (!user) {
+    showStatus("");
+    return;
+  }
+
+  userName.textContent = user.displayName || user.email;
+  userPhoto.hidden = !user.photoURL;
+  if (user.photoURL) userPhoto.src = user.photoURL;
+
+  showStatus("Loading your tasks…");
+  stopListening = onSnapshot(
+    query(todosRef(), orderBy("createdAt", "desc")),
+    (snapshot) => {
+      todos = snapshot.docs.map((d) => ({ ...d.data(), id: d.id }));
+      if (appView.hidden) {
+        appView.hidden = false;
+        showStatus("");
+      }
+      // Don't interrupt typing; finishing the edit renders the latest list.
+      if (!editingId) render();
+    },
+    (error) => {
+      console.error(error);
+      appView.hidden = false;
+      render();
+      showStatus("Your tasks couldn't be loaded. Reload the page to try again.");
+    },
+  );
+}
+
+signInButton.addEventListener("click", async () => {
+  signInButton.disabled = true;
+  showStatus("");
+  try {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    await signInWithPopup(auth, provider);
+  } catch (error) {
+    if (!CANCELLED.includes(error.code)) {
+      console.error(error);
+      showStatus(SIGN_IN_ERRORS[error.code] ?? "Sign-in didn't work. Please try again.");
+    }
+  } finally {
+    signInButton.disabled = false;
+  }
+});
+
+signOutButton.addEventListener("click", () => signOut(auth));
+
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   const title = input.value.trim();
   if (!title) return;
   input.value = "";
   if (filter === "done") filter = "all";
-  update([{ id: createId(), title, done: false }, ...todos]);
+  save(addDoc(todosRef(), { title, done: false, createdAt: Date.now() }));
 });
 
 filterButtons.forEach((el) => {
@@ -145,6 +250,16 @@ filterButtons.forEach((el) => {
   });
 });
 
-clearDone.addEventListener("click", () => update(todos.filter((t) => !t.done)));
+clearDone.addEventListener("click", () => {
+  const finished = todos.filter((t) => t.done);
+  save(Promise.all(finished.map((t) => deleteDoc(todoRef(t.id)))));
+});
 
-render();
+if (Object.values(firebaseConfig).every(Boolean)) {
+  const app = initializeApp(firebaseConfig);
+  auth = getAuth(app);
+  db = getFirestore(app);
+  onAuthStateChanged(auth, handleUserChange);
+} else {
+  showStatus("Firebase isn't set up yet. Follow the steps in README.md, then reload.");
+}

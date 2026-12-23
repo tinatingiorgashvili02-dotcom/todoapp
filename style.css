@@ -40,13 +40,34 @@ main {
 
 header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
+  gap: 16px;
   margin-bottom: 16px;
 }
 
 h1 { margin: 0; font-size: 2rem; letter-spacing: -0.02em; }
-#count { margin: 0; color: var(--muted); }
+#count { margin: 16px 0 0; color: var(--muted); }
+
+#status { margin: 0 0 16px; color: var(--muted); }
+
+.account { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.account img { border-radius: 50%; flex: none; }
+#user-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sign-out { flex: none; }
+
+#sign-in-view p { max-width: 42ch; margin: 8px 0 24px; color: var(--muted); }
+.google-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-weight: 600;
+}
+.google-button:hover { border-color: var(--muted); }
+.google-button:disabled { opacity: 0.6; cursor: default; }
 
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; background: none; border-radius: 8px; }

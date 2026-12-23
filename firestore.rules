@@ -1,0 +1,25 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Each user can only reach their own tasks. Everything else is denied.
+    match /users/{userId}/todos/{todoId} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+
+      function isValidTodo() {
+        let todo = request.resource.data;
+        return todo.keys().hasOnly(['title', 'done', 'createdAt'])
+          && todo.title is string
+          && todo.title.size() > 0
+          && todo.title.size() <= 200
+          && todo.done is bool
+          && todo.createdAt is number;
+      }
+
+      allow read, delete: if isOwner();
+      allow create, update: if isOwner() && isValidTodo();
+    }
+  }
+}
